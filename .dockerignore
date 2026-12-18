@@ -1,0 +1,11 @@
+target
+**/target
+.git
+.gitignore
+.env
+data
+logs
+agent-demo
+*.log
+.DS_Store
+.idea
