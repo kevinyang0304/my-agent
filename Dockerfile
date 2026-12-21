@@ -2,6 +2,9 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 
+# 构建期走阿里云 Maven 镜像，否则国内 ECS 拉中央仓库依赖会大量超时
+COPY deploy/maven/settings.xml /root/.m2/settings.xml
+
 COPY pom.xml .
 COPY agent-common/pom.xml agent-common/
 COPY agent-domain/pom.xml agent-domain/
