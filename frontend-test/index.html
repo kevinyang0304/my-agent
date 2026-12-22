@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>my-agent 测试台</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-name">my-agent</span>
+        <span class="brand-tag">接口测试台</span>
+    </div>
+
+    <!-- 未登录时显示登录表单 -->
+    <form id="login-form" class="login-form">
+        <input id="login-username" type="text" placeholder="用户名" value="admin" autocomplete="username">
+        <input id="login-password" type="password" placeholder="密码" autocomplete="current-password">
+        <button id="login-btn" type="submit">登录</button>
+        <span id="login-error" class="error-text"></span>
+    </form>
+
+    <!-- 登录后显示身份信息 -->
+    <div id="auth-info" class="auth-info hidden">
+        <span id="auth-user" class="mono"></span>
+        <span id="auth-token" class="mono dim"></span>
+        <button id="logout-btn" type="button" class="ghost">登出</button>
+    </div>
+</header>
+
+<main class="layout">
+
+    <!-- 左侧：会话列表 -->
+    <aside class="sidebar">
+        <div class="sidebar-head">
+            <span>会话</span>
+            <div class="sidebar-actions">
+                <button id="conv-new" type="button" class="ghost small" title="新建会话">新建</button>
+                <button id="conv-refresh" type="button" class="ghost small" title="刷新列表">刷新</button>
+            </div>
+        </div>
+        <div id="conv-list" class="conv-list">
+            <div class="placeholder">登录后加载</div>
+        </div>
+        <div class="sidebar-foot">
+            <div class="label">当前会话</div>
+            <div id="current-conv" class="mono dim break">未选择</div>
+        </div>
+    </aside>
+
+    <!-- 右侧：功能面板 -->
+    <section class="content">
+        <nav class="tabs">
+            <button class="tab active" data-tab="chat" type="button">对话</button>
+            <button class="tab" data-tab="usage" type="button">用量</button>
+            <button class="tab" data-tab="tools" type="button">工具治理</button>
+            <button class="tab" data-tab="raw" type="button">
+                原始事件 <span id="raw-count" class="badge">0</span>
+            </button>
+        </nav>
+
+        <!-- 面板：对话 -->
+        <section id="panel-chat" class="panel active">
+            <div id="messages" class="messages">
+                <div class="placeholder">
+                    输入问题开始测试。建议覆盖三类场景：<br>
+                    1. 只读工具：「现在几点了」「1234*5678 等于多少」<br>
+                    2. 用量类：「我今天用了多少 token」<br>
+                    3. 纯文本问答（不触发工具）
+                </div>
+            </div>
+
+            <div class="composer">
+                <textarea id="chat-input" rows="2" placeholder="输入内容，Enter 发送，Shift+Enter 换行"></textarea>
+                <div class="composer-actions">
+                    <button id="chat-send" type="button">发送</button>
+                    <button id="chat-stop" type="button" class="ghost" disabled>停止</button>
+                </div>
+            </div>
+            <div id="turn-stats" class="turn-stats"></div>
+        </section>
+
+        <!-- 面板：用量 -->
+        <section id="panel-usage" class="panel">
+            <div class="toolbar">
+                <label>起 <input id="usage-from" type="date"></label>
+                <label>止 <input id="usage-to" type="date"></label>
+                <button id="usage-load" type="button">查询</button>
+                <span class="hint">留空表示由服务端补默认区间</span>
+            </div>
+            <div id="usage-result" class="result-box">
+                <div class="placeholder">点击查询加载用量</div>
+            </div>
+        </section>
+
+        <!-- 面板：工具治理 -->
+        <section id="panel-tools" class="panel">
+            <div class="toolbar">
+                <button id="tools-refresh" type="button">刷新</button>
+                <span class="hint">仅管理员可操作；切换后立即生效，无需重启</span>
+            </div>
+            <div id="tools-list" class="tools-list">
+                <div class="placeholder">登录管理员账号后加载</div>
+            </div>
+        </section>
+
+        <!-- 面板：原始事件台 -->
+        <section id="panel-raw" class="panel">
+            <div class="toolbar">
+                <button id="raw-clear" type="button" class="ghost">清空</button>
+                <label class="checkbox">
+                    <input id="raw-autoscroll" type="checkbox" checked> 自动滚动
+                </label>
+                <span class="hint">用于区分「后端没发」与「前端没渲染」</span>
+            </div>
+            <div id="raw-events" class="raw-events"></div>
+        </section>
+    </section>
+</main>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
