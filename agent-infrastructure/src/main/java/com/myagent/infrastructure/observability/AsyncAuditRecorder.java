@@ -6,8 +6,10 @@ import com.myagent.domain.repository.ToolCallLogRepository;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -37,20 +39,35 @@ public class AsyncAuditRecorder implements AuditRecorder {
     /**
      * 把一条审计记录投递到虚拟线程异步落库，主链路立即返回。
      * <p><b>注意：</b>无返回值任务本应使用 {@code execute()}，因为 {@code submit()} 会把异常封进 Future
-     * 而被静默吞掉，这里不抛异常是刻意的"失败无感"设计；但 MDC 中的 traceId 不会随虚拟线程传递，
-     * 所以 traceId 必须在提交前从入参里取好，不能指望线程内读 MDC；
+     * 而被静默吞掉，这里不抛异常是刻意的"失败无感"设计；
+     * MDC 基于 ThreadLocal，不会随虚拟线程自动传递，因此提交前先抓取父线程快照，在执行线程内还原，
+     * 否则这条异步日志的 traceId/userId 会为空，与主链路断链；
+     * traceId 仍以入参 {@code entry.traceId()} 为准，MDC 透传只补日志字段，不能替代审计数据本身；
      * 审计与业务不共享事务，主流程回滚时已写入的审计记录仍会保留。
      *
      * @param entry 待落库的工具调用审计记录，需自带 traceId 等链路信息
      */
     @Override
     public void record(ToolCallLog entry) {
+        Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
         try {
             executor.submit(() -> {
+                Map<String, String> previous = MDC.getCopyOfContextMap();
+                if (mdcSnapshot == null) {
+                    MDC.clear();
+                } else {
+                    MDC.setContextMap(mdcSnapshot);
+                }
                 try {
                     repository.insert(entry);
                 } catch (RuntimeException e) {
                     log.warn("工具审计写入失败 tool={} traceId={}", entry.toolName(), entry.traceId(), e);
+                } finally {
+                    if (previous == null) {
+                        MDC.clear();
+                    } else {
+                        MDC.setContextMap(previous);
+                    }
                 }
             });
         } catch (RejectedExecutionException e) {
