@@ -127,7 +127,7 @@ public class OpenAiCompatibleGateway implements ModelGateway {
         HttpResponse<Stream<String>> response;
         try {
             response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofLines());
-            log.info("HttpResponse: " + JsonUtils.toJson(response));
+            log.info("HttpResponse: {}", response);
         } catch (IOException e) {
             throw new ModelException("连接模型服务失败: " + e.getMessage(), true, e);
         } catch (InterruptedException e) {
