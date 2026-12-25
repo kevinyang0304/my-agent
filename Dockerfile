@@ -23,7 +23,7 @@ COPY agent-bootstrap/src agent-bootstrap/src
 RUN mvn -B -DskipTests package
 
 # ---- 运行阶段 ----
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jdk-alpine
 RUN addgroup -S app && adduser -S -G app app
 WORKDIR /app
 COPY --from=build /build/agent-bootstrap/target/agent-bootstrap-*.jar app.jar
