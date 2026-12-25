@@ -127,7 +127,6 @@ public class OpenAiCompatibleGateway implements ModelGateway {
         HttpResponse<Stream<String>> response;
         try {
             response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofLines());
-            log.info("HttpResponse: {}", response);
         } catch (IOException e) {
             throw new ModelException("连接模型服务失败: " + e.getMessage(), true, e);
         } catch (InterruptedException e) {
@@ -148,8 +147,10 @@ public class OpenAiCompatibleGateway implements ModelGateway {
 
         try (Stream<String> lines = response.body()) {
             Iterator<String> iterator = lines.iterator();
+            int i = 1;
             while (iterator.hasNext()) {
                 String line = iterator.next();
+                log.info("HttpResponse line{}: {}", i++, line);
                 if (!line.startsWith("data:")) {
                     continue;
                 }
