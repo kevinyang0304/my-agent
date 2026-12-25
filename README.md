@@ -397,8 +397,13 @@ my-agent/
 │   └── src/main/resources/
 │       ├── application.yml
 │       └── db/migration/  V1 建表、V2 初始化提示词
+├── frontend-test/         接口测试台（纯静态，零构建），由 nginx 同源托管
+│   ├── index.html         页面骨架
+│   ├── api.js             接口封装 + SSE 解析
+│   ├── app.js             状态与渲染
+│   └── style.css          样式
 ├── deploy/
-│   ├── nginx/nginx.conf   反代配置（含 SSE 专项）
+│   ├── nginx/nginx.conf   反代配置（含 SSE 专项与静态托管）
 │   └── maven/settings.xml 构建期阿里云 Maven 镜像
 ├── Dockerfile             两阶段构建，运行阶段非 root
 ├── docker-compose.yml     四容器编排
@@ -483,6 +488,98 @@ git pull && docker compose up -d --build app
 git fetch --tags && git checkout v1.0.0 && docker compose up -d --build
 
 ```
+
+## 接口测试台（frontend-test）
+
+一个纯静态页面，用于人工验证后端全部接口与 SSE 流式行为。**零构建、零 npm、零 CDN 依赖**，定位是测试工具，不是生产前端。
+
+### 面板与覆盖范围
+
+| 面板 | 覆盖接口 | 用于验证 |
+| --- | --- | --- |
+| 登录 | `POST /api/auth/login` | 令牌获取、admin 标识、失败提示 |
+| 对话 | `POST /api/chat/stream` | 流式增量、工具调用卡片、token 用量、单轮耗时 |
+| 会话 | `GET/POST /api/conversations`、`GET .../messages`、`POST .../archive` | 多轮记忆、历史消息回读 |
+| 用量 | `GET /api/usage/summary` | 按日聚合明细 |
+| 工具治理 | `GET /api/admin/tools`、`PUT /api/admin/tools/{name}` | 运行时启停是否即时生效 |
+| 原始事件 | — | 打印每个 SSE 事件的原始 JSON 与相对毫秒，用于区分"后端没发"与"前端没渲染" |
+
+### 目录
+
+```
+frontend-test/
+├── index.html   页面骨架：顶栏登录、左侧会话列表、四个功能面板
+├── api.js       接口封装 + SSE 解析器（唯一访问后端的出口）
+├── app.js       状态管理与 DOM 渲染
+└── style.css    样式
+```
+
+### 访问
+
+页面由 nginx 同源托管，与 `/api/` 同域，因此不触发跨域预检，无需配置 `ALLOWED_ORIGINS`。
+
+```
+http://<主机地址>/
+```
+
+用 `.env` 中的 `ADMIN_PASSWORD` 登录，按对话框里的提示测三类场景：
+
+1. 「现在几点了」→ 触发 `get_current_time`，工具卡片应由「执行中…」变为「成功」
+2. 「1234*5678 等于多少」→ 触发 `calculate_expression`
+3. 「我今天用了多少 token」→ 触发 `get_usage_summary`
+
+若对话框没有反应，先切到「原始事件」：有事件滚动说明是渲染问题，完全没有事件说明问题在 nginx 或后端。
+
+### 部署
+
+静态目录以只读 bind mount 挂进 nginx：
+
+```yaml
+# docker-compose.yml
+  nginx:
+    volumes:
+      - ./frontend-test:/usr/share/nginx/html:ro
+```
+
+nginx 侧对应配置：
+
+```nginx
+location / {
+    root /usr/share/nginx/html;
+    index index.html;
+    try_files $uri $uri/ /index.html;
+}
+```
+
+首次部署因 volume 变化需重建容器：
+
+```bash
+docker compose up -d nginx
+```
+
+之后修改前端**只需 `git pull`**，bind mount 立即生效，不必重启容器，浏览器强刷即可。
+
+### 为什么不用 EventSource
+
+浏览器原生 `EventSource` 只支持 GET 且无法携带自定义请求头，而后端接口是 `POST /api/chat/stream` 且需要 `Authorization: Bearer`。因此 `api.js` 用 `fetch` + `ReadableStream` 手工解析 SSE，有三处易错点：
+
+- `decoder.decode(value, { stream: true })`：不加 `stream: true` 会把多字节中文截断成乱码
+- `buffer.split('\n\n')` 后必须 `pop()` 出残片，否则跨 chunk 的事件会丢失
+- 收到 `done` 或 `error` 后主动 `reader.cancel()`，避免用户关闭页面时连接悬挂
+
+### 安全提醒
+
+「工具治理」面板可实时禁用任一工具，直接影响线上对话能力。测试台暴露公网时建议加来源限制：
+
+```nginx
+location / {
+    allow 你的出口IP;
+    deny all;
+    # 其余配置保持不变
+}
+```
+
+同时注意 nginx 已启用 `limit_req zone=api_limit rate=10r/s`，快速连点可能收到 503，属于预期的 IP 限流。
 
 ## 常见问题
 

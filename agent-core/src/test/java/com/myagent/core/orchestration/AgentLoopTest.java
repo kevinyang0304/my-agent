@@ -44,6 +44,10 @@ class AgentLoopTest {
     private final List<ToolCallLog> audits = new CopyOnWriteArrayList<>();
     private ToolExecutor toolExecutor;
 
+    /**
+     * 每个用例结束后关闭工具执行器的线程池，避免虚拟线程池跨用例泄漏。
+     * <p><b>注意：</b>必须判空，因为部分用例在构造执行器之前就失败时这里会拿到 null。
+     */
     @AfterEach
     void tearDown() {
         if (toolExecutor != null) {
@@ -51,6 +55,13 @@ class AgentLoopTest {
         }
     }
 
+    /**
+     * 组装一个只注册回声工具的执行器，并把它挂到实例字段上供 tearDown 回收。
+     * <p><b>注意：</b>每次调用都会新建线程池并覆盖字段，用例中多次调用会泄漏前一个执行器；
+     * 另外 ObjectProvider 必须打桩 orderedStream，注册表按容器顺序遍历工具。
+     *
+     * @return 注册了回声工具的执行器
+     */
     @SuppressWarnings("unchecked")
     private ToolExecutor buildExecutor() {
         ObjectProvider<Tool> provider = mock(ObjectProvider.class);
@@ -59,8 +70,20 @@ class AgentLoopTest {
         return toolExecutor;
     }
 
+    /**
+     * 构造一个永远成功的回声工具，让循环能够走完"模型要工具 → 执行 → 再问模型"的完整链路。
+     * <p><b>注意：</b>Schema 里把 additionalProperties 设为 true 且不要求必填参数，
+     * 这样测试里的空 JSON 调用不会被参数校验拦下，避免用例耦合到无关分支。
+     *
+     * @return 立即可成功的工具实现
+     */
     private static Tool echoTool() {
         return new Tool() {
+            /**
+             * 提供宽松的描述符，不限制任何入参。
+             *
+             * @return 测试用描述符
+             */
             @Override
             public ToolDescriptor descriptor() {
                 return new ToolDescriptor("test_tool", "回声工具，仅供单元测试使用",
@@ -68,6 +91,13 @@ class AgentLoopTest {
                         ToolRiskLevel.L0, 1000, true, true, 1);
             }
 
+            /**
+             * 忽略入参直接返回成功结果，本用例只关心循环能否把结果回填给模型。
+             *
+             * @param context   执行上下文，本桩不使用
+             * @param arguments 工具参数，本桩不使用
+             * @return 固定成功结果
+             */
             @Override
             public ToolResult execute(ToolContext context, Map<String, Object> arguments) {
                 return ToolResult.ok(Map.of("echo", "ok"), "工具执行结果: ok");
@@ -75,14 +105,33 @@ class AgentLoopTest {
         };
     }
 
+    /**
+     * 构造一轮最小可用的模型请求，工具列表留空以避免干扰循环计数。
+     *
+     * @return 测试用模型请求
+     */
     private static ModelRequest request() {
         return new ModelRequest("test-model", List.of(ModelMessage.user("帮我查一下")), List.of(), 0.7, 512);
     }
 
+    /**
+     * 组装被测的 Agent 循环，护栏与行为参数都取自测试常量。
+     * <p><b>注意：</b>每次调用都会新建一个执行器并覆盖字段，前一个执行器的线程池不会自动关闭，
+     * 若一个用例内多次调用请改为复用同一实例。
+     *
+     * @param gateway 模型网关桩，决定每轮返回工具调用还是最终文本
+     * @return 可直接 run 的循环实例
+     */
     private AgentLoop loop(ModelGateway gateway) {
         return new AgentLoop(gateway, buildExecutor(), new Guardrail(PROPS), PROPS, CLOCK);
     }
 
+    /**
+     * 验证"模型发起工具调用 → 执行 → 回填结果再问模型 → 得到最终答案"的完整两轮链路。
+     * <p><b>注意：</b>这里断言 usage 合计 27（两轮 prompt 与 completion 之和），一旦循环开始对同一次
+     * 工具调用重复计费，这个数字会立刻变大，可作为用量结算的回归哨兵；事件顺序也参与断言，
+     * 因为前端依赖 TOOL_START 在 TOOL_END 之前、TEXT 最后到达。
+     */
     @Test
     @DisplayName("模型发起工具调用后回填结果并给出最终答案")
     void shouldExecuteToolThenAnswer() {
@@ -110,6 +159,11 @@ class AgentLoopTest {
         assertThat(audits).hasSize(1);
     }
 
+    /**
+     * 验证模型反复发起完全相同的工具调用时只真正执行一次，避免重复副作用与 token 浪费。
+     * <p><b>注意：</b>网关每轮都返回同一工具调用，因此循环会一直跑到 maxSteps 才停止，
+     * 断言的 steps 直接取自 PROPS.maxSteps；调整步数上限不会让本用例失败，但会改变耗时。
+     */
     @Test
     @DisplayName("相同工具与参数重复调用只执行一次")
     void shouldSkipDuplicateToolCall() {
@@ -129,6 +183,9 @@ class AgentLoopTest {
         assertThat(events.stream().filter(e -> AgentEvent.TYPE_TOOL_START.equals(e.type())).count()).isEqualTo(1);
     }
 
+    /**
+     * 验证模型直接给出文本时不触发工具执行，也不产生任何审计记录。
+     */
     @Test
     @DisplayName("模型直接回答时不触发任何工具")
     void shouldSkipToolWhenModelAnswersDirectly() {
@@ -146,6 +203,9 @@ class AgentLoopTest {
         assertThat(audits).isEmpty();
     }
 
+    /**
+     * 验证模型既无文本也无工具调用时循环仍给出非空兜底文案，避免前端收到空回答。
+     */
     @Test
     @DisplayName("模型始终不输出文本时给出兜底文案")
     void shouldProvideFallbackAnswer() {

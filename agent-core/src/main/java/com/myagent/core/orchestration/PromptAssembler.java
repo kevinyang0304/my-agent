@@ -35,11 +35,30 @@ public class PromptAssembler {
     private final PromptTemplateRepository promptTemplateRepository;
     private final ModelProperties modelProperties;
 
+    /**
+     * 注入提示词仓库与模型采样配置。
+     * <p><b>注意：</b>temperature 与 maxTokens 取自全局 ModelProperties 而非会话，
+     * 需要按会话调整时必须扩展会话模型，不要在这里写死默认值或读环境变量。
+     *
+     * @param promptTemplateRepository 提示词模板仓库，用于读取启用版本的系统提示词
+     * @param modelProperties         模型接入参数，提供 temperature 与 maxTokens
+     */
     public PromptAssembler(PromptTemplateRepository promptTemplateRepository, ModelProperties modelProperties) {
         this.promptTemplateRepository = promptTemplateRepository;
         this.modelProperties = modelProperties;
     }
 
+    /**
+     * 组装一次模型请求：系统提示词 + 历史窗口 + 工具定义 + 采样参数。
+     * <p><b>注意：</b>系统提示词固定插在首位，若 history 中已含 system 消息就会重复注入，
+     * 调用方必须先剔除；history 原样整体复制、这里不再二次裁剪，窗口大小由 historyWindow 决定，
+     * 历史过长会直接顶破上下文窗口或显著抬高成本。model 取自会话记录，modelName 缺失时会下发 null 并被网关拒绝。
+     *
+     * @param conversation 当前会话，提供 modelName，不能为 null
+     * @param history      历史消息窗口，按时间升序，不能为 null
+     * @param tools        本轮可用工具定义，空列表表示不下发工具
+     * @return 组装好的请求，可直接交给 ModelGateway
+     */
     public ModelRequest assemble(Conversation conversation, List<ModelMessage> history, List<ToolDescriptor> tools) {
         List<ModelMessage> messages = new ArrayList<>();
         messages.add(ModelMessage.system(loadSystemPrompt()));
@@ -52,6 +71,13 @@ public class PromptAssembler {
                 modelProperties.maxTokens());
     }
 
+    /**
+     * 读取当前启用的系统提示词，仓库无启用版本时回退到内置默认文案。
+     * <p><b>注意：</b>每次组装请求都会查一次库，是每轮对话的固定开销，高频场景应加缓存并用失效通知刷新；
+     * 内置回退文案里包含"必须调用工具、禁止心算"这类强制规则，改它等于改产品行为，需要评审而不是随手调整。
+     *
+     * @return 系统提示词正文；库中无启用版本时返回 FALLBACK_SYSTEM_PROMPT，永不返回 null
+     */
     private String loadSystemPrompt() {
         return promptTemplateRepository.findLatestEnabled(PROMPT_CODE)
                 .map(template -> template.content())

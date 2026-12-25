@@ -36,11 +36,29 @@ public class CurrentTimeTool implements Tool {
             true,
             1);
 
+    /**
+     * 返回固定描述符，强调"禁止凭记忆回答时间"。
+     * <p><b>注意：</b>本工具对模型的最大价值来自 description 里"必须先调用本工具"的强制措辞，
+     * 一旦弱化，模型会重新开始编造日期；required 为空表示无需业务参数，但 Schema 仍是 object 类型以满足注册校验。
+     *
+     * @return 工具描述符常量，风险等级 L0、幂等、超时 1000ms
+     */
     @Override
     public ToolDescriptor descriptor() {
         return DESCRIPTOR;
     }
 
+    /**
+     * 按指定时区取当前时间，并按需要返回 ISO、日期或日期时间格式的展示文本。
+     * <p><b>注意：</b>这里用的是 ZonedDateTime.now(zone) 而不是容器注入的 Clock，属于已知偏差：
+     * 单元测试无法固定"现在"，也无法与用量统计的统计日对齐，若要补测试需先把时钟改成注入；
+     * format 取值不在 schema 枚举内时会静默回落到 datetime 而不是报错，这是刻意的宽松，避免模型因格式拼错彻底失败；
+     * 非法时区返回 PARAM_INVALID 让它换个写法，不要抛 DateTimeException。
+     *
+     * @param context   执行上下文，本工具不读取其中任何字段
+     * @param arguments 已校验的参数，timezone 缺省 Asia/Shanghai、format 缺省 datetime
+     * @return 成功时回填结构化时间字段与可读文本，时区非法时返回参数错误
+     */
     @Override
     public ToolResult execute(ToolContext context, Map<String, Object> arguments) {
         String timezone = arguments.get("timezone") instanceof String tz ? tz : "Asia/Shanghai";

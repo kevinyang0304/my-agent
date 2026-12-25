@@ -19,15 +19,35 @@ public enum ErrorCode {
     private final String code;
     private final int httpStatus;
 
+    /**
+     * 枚举构造器，绑定对外业务码与 HTTP 状态码。
+     * <p><b>注意：</b>code 一旦上线即为对外契约，不允许改名或复用；
+     * 同一 HTTP 状态可对应多个业务码（如 RATE_LIMITED 与 QUOTA_EXCEEDED 都是 429），前端必须按 code 而非状态码分支。
+     *
+     * @param code       对外的稳定业务码字符串
+     * @param httpStatus 该错误对应的 HTTP 状态码，仅由接口层使用
+     */
     ErrorCode(String code, int httpStatus) {
         this.code = code;
         this.httpStatus = httpStatus;
     }
 
+    /**
+     * 获取对外的业务码。
+     * <p><b>注意：</b>返回值会被写入响应体并参与前端判断，属于稳定契约，禁止在调用处做大小写转换或拼接。
+     *
+     * @return 业务码字符串，与枚举名一致
+     */
     public String code() {
         return code;
     }
 
+    /**
+     * 获取映射的 HTTP 状态码。
+     * <p><b>注意：</b>领域层不感知 HTTP，只有接口层的异常处理器可以调用本方法，避免业务代码与传输协议耦合。
+     *
+     * @return HTTP 状态码，如 400、401、500
+     */
     public int httpStatus() {
         return httpStatus;
     }
